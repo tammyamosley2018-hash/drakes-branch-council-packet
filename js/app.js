@@ -374,6 +374,7 @@ function act(name, scr) {
       return render();
     case "recarry":
       setSection("AGENDA", { carryConfirmed: false });
+      if (!s.sections.AGENDA.carry) return runCarryover(scr);
       return render();
     case "carry-redo":
       return runCarryover(scr);
