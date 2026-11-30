@@ -22,5 +22,7 @@ export const saveSession = (code, patch) =>
 // Drafts one section. Not streamed — this is an occasional monthly tool, not
 // a high-traffic chat UI, so a short wait with a spinner is a fine tradeoff
 // for a much simpler backend/frontend than parsing an SSE event stream.
-export const draftSection = ({ code, section, feedback, previous }) =>
-  call(`/draft-packet-section`, { method: "POST", body: JSON.stringify({ code, section, feedback, previous }) });
+// `context` carries Clerk-confirmed facts into a draft (e.g. the Old Business
+// items she checked off for the Agenda).
+export const draftSection = ({ code, section, feedback, previous, context }) =>
+  call(`/draft-packet-section`, { method: "POST", body: JSON.stringify({ code, section, feedback, previous, context }) });

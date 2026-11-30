@@ -131,3 +131,38 @@ textarea.mono { font-family: ui-monospace, Menlo, monospace; font-size: .9rem; }
   .prose { font-size: 11.5pt; }
   .prose h2 { break-before: page; }
 }
+
+/* ---------- Agenda: Old Business carry-over checklist ---------- */
+.carry-list { display: grid; gap: 8px; margin: 16px 0; }
+.carry { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.carry input { margin-top: 4px; width: 18px; height: 18px; }
+.carry small { display: block; color: var(--muted); font-size: .86rem; margin-top: 2px; }
+.add-row { display: flex; gap: 8px; margin: 8px 0 4px; }
+.add-row input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+
+/* ---------- Bills ---------- */
+.bill-edit, .bill-list { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: .92rem; }
+.bill-edit th { text-align: left; font-weight: 600; color: var(--muted); font-size: .8rem; padding: 4px 6px; }
+.bill-edit td { padding: 4px; }
+.bill-edit input, .bill-edit select { width: 100%; padding: 7px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.bill-list td { padding: 6px; border-top: 1px solid var(--line); }
+.bill-list tr.off td { color: #9aa0ab; text-decoration: line-through; }
+.bill-list tr.off td:first-child { text-decoration: none; }
+.amt { text-align: right; white-space: nowrap; }
+.sum { margin: 4px 0 14px; }
+.btn.small { padding: 4px 9px; }
+h2 { font-size: 1.15rem; margin-top: 1.4em; }
+h3 { font-size: 1rem; margin-top: 1.1em; }
+
+/* ---------- Account balances block (minutes preview) ---------- */
+table.balances { margin: 8px auto 16px; border-collapse: collapse; font-family: var(--serif); }
+table.balances td { padding: 2px 18px; }
+table.balances td.amt.last { border-bottom: 1px solid currentColor; }
+table.balances tr.total td { font-weight: 700; padding-top: 8px; }
+.bal-title { text-align: center; margin-bottom: 0; }
+
+@media (max-width: 720px) {
+  .bill-edit thead { display: none; }
+  .bill-edit tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
+  .bill-list { font-size: .85rem; }
+}
