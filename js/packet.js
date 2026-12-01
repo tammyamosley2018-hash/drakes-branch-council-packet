@@ -4,6 +4,8 @@
 
 import { billsMarkdown, fmt } from "./bills.js";
 import { buildPacketDocx, tidyBalances } from "./docx-export.js";
+import { listAttachments } from "./api.js";
+import { agendaItems, orderedExhibits, exhibitsMarkdown } from "./exhibits.js";
 
 // Account balance blocks are written as fenced ```balances blocks
 // ("Label | amount" lines, optional "title: …" first line). On screen they
@@ -83,10 +85,88 @@ function download(name, blob) {
   }, 500);
 }
 
-export async function downloadWord(session) {
+// ---------- Exhibit pages ----------
+// Each attached PDF page / photo becomes a page image in the Word file.
+// pdf.js is loaded only when a download needs it.
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/";
+let pdfjsReady = null;
+function loadPdfJs() {
+  if (!pdfjsReady)
+    pdfjsReady = new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = PDFJS + "pdf.min.js";
+      sc.onload = () => {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js";
+        resolve(window.pdfjsLib);
+      };
+      sc.onerror = () => reject(new Error("Couldn't load the PDF reader. Check your internet connection and try again."));
+      document.head.appendChild(sc);
+    });
+  return pdfjsReady;
+}
+
+const MAX_W = 1400; // px — about 165 dpi across a letter page; keeps files a sensible size
+function canvasToJpeg(canvas) {
+  return new Promise((res) => canvas.toBlob((b) => b.arrayBuffer().then((buf) => res({ data: new Uint8Array(buf), w: canvas.width, h: canvas.height })), "image/jpeg", 0.82));
+}
+
+async function pagesForAttachment(att) {
+  const resp = await fetch(att.url);
+  if (!resp.ok) throw new Error(`Couldn't download ${att.filename}`);
+  const blob = await resp.blob();
+  if (att.mime === "application/pdf") {
+    const pdfjsLib = await loadPdfJs();
+    const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+    const pages = [];
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(2.5, MAX_W / base.width) });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      pages.push(await canvasToJpeg(canvas));
+    }
+    return pages;
+  }
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, MAX_W / bmp.width);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return [await canvasToJpeg(canvas)];
+}
+
+export async function downloadWord(session, { publicVersion = false, progress = () => {} } = {}) {
   configure();
-  const doc = buildPacketDocx(docx, marked, session, COMPILE_ORDER);
+  const code = session.id;
+  const atts = await listAttachments(code);
+  const ordered = orderedExhibits(atts, session.sections.EXHIBITS?.meta || {}, agendaItems(session.sections.AGENDA?.content));
+  const shown = ordered.filter((e) => !(publicVersion && e.offsite));
+
+  const exhibits = [];
+  for (const [i, e] of shown.entries()) {
+    progress(`Adding Exhibit ${e.letter} (${i + 1} of ${shown.length})…`);
+    exhibits.push({ letter: e.letter, title: e.title, itemLabel: e.itemLabel, pages: await pagesForAttachment(e.att) });
+  }
+
+  // The website version leaves out the internal Financial Report and the
+  // exhibits marked "keep off website" (packet SOP, public vs. internal).
+  const sections = { ...session.sections };
+  if (shown.length || atts.length) sections.EXHIBITS = { ...(sections.EXHIBITS || {}), content: exhibitsMarkdown(ordered, { publicVersion }) };
+  const order = publicVersion ? COMPILE_ORDER.filter(([k]) => k !== "FINANCIAL_REPORT") : COMPILE_ORDER;
+
+  progress("Putting the Word file together…");
+  const doc = buildPacketDocx(docx, marked, { ...session, sections }, order, { exhibits });
   const blob = await docx.Packer.toBlob(doc);
   const stamp = session.meeting_date || new Date().toISOString().slice(0, 10);
-  download(`Council Packet - ${stamp}.docx`, blob);
+  download(`Council Packet - ${stamp}${publicVersion ? " - Website" : ""}.docx`, blob);
 }

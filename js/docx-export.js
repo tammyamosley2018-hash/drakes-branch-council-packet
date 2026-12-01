@@ -23,7 +23,7 @@ export const SIGNERS = [
   ["Tammy Harmon", "Town Clerk, Town of Drakes Branch"],
 ];
 
-export function buildPacketDocx(D, marked, session, order) {
+export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {}) {
   const { Paragraph, TextRun, AlignmentType, TabStopType, Table, TableRow, TableCell, WidthType, BorderStyle, Header, PageNumber, LineRuleType } = D;
   const sec = session.sections || {};
   const body = (k) => (sec[k]?.content || "").trim();
@@ -221,11 +221,29 @@ export function buildPacketDocx(D, marked, session, order) {
     });
   }
 
-  // Remaining sections, each on its own page, in agenda order.
+  // Exhibit pages: each attached page as a full-page image, first page
+  // labeled "EXHIBIT A — Title (agenda item)".
+  function exhibitPages() {
+    const out = [];
+    const PAGE_W = 6.5 * 96, PAGE_H = 9 * 96; // printable area in px at 96/in
+    for (const ex of exhibits) {
+      ex.pages.forEach((pg, i) => {
+        const maxH = i === 0 ? PAGE_H - 60 : PAGE_H;
+        const k = Math.min(PAGE_W / pg.w, maxH / pg.h);
+        if (i === 0) out.push(P([run(`EXHIBIT ${ex.letter} — ${ex.title}`, { bold: true }), run(`  (${ex.itemLabel})`, { size: 20 })], { pageBreakBefore: true, alignment: AlignmentType.CENTER, spacing: { after: 120 } }));
+        out.push(P([new D.ImageRun({ data: pg.data, transformation: { width: Math.round(pg.w * k), height: Math.round(pg.h * k) } })], { alignment: AlignmentType.CENTER, pageBreakBefore: i > 0 }));
+      });
+    }
+    return out;
+  }
+
+  // Remaining sections, each on its own page, in agenda order; exhibit pages
+  // follow the Exhibits list.
   const rest = [];
   for (const [key, title] of order) {
     if (["AGENDA", "BILLS", "MINUTES"].includes(key) || !body(key)) continue;
     rest.push(...generic(key, title, rest.length > 0));
+    if (key === "EXHIBITS") rest.push(...exhibitPages());
   }
   // Blank headers so the minutes' "Date / Page" header doesn't carry over.
   const noHeader = { default: new Header({ children: [P([run("")])] }), first: new Header({ children: [P([run("")])] }) };

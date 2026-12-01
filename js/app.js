@@ -1,5 +1,6 @@
 import { SCREENS, SECTIONS, SECTION_SCREENS, FIXED_DEFAULTS } from "./flow.js";
-import { loadSession, saveSession, draftSection } from "./api.js";
+import { loadSession, saveSession, draftSection, listAttachments, uploadAttachment, deleteAttachment } from "./api.js";
+import { agendaItems, orderedExhibits, exhibitsMarkdown } from "./exhibits.js";
 import { md, compilePacket, downloadWord } from "./packet.js";
 import { paidFromSource, FUNDS, fmt, total } from "./bills.js";
 
@@ -12,6 +13,9 @@ let busy = null; // { id } while a section is being (re)drafted
 let uiError = null; // { id, message }
 let panel = null; // "change" | "edit" — open panel on a gen screen
 let openDoc = null; // index of an expanded source document on the source screen
+let atts = null; // exhibit attachments from the server (null = not loaded yet)
+let attBusy = ""; // status text while uploading/removing
+let attErr = "";
 
 // ---------- Navigation ----------
 const visible = () => SCREENS;
@@ -131,7 +135,7 @@ function render() {
   renderSteps();
   const scr = current();
   const main = $("#screen");
-  const fn = { welcome: vWelcome, source: vSource, gen: vGen, fixed: vGen, agenda: vAgenda, bills: vBills, done: vDone }[scr.type];
+  const fn = { welcome: vWelcome, source: vSource, gen: vGen, fixed: vGen, agenda: vAgenda, bills: vBills, exhibits: vExhibits, done: vDone }[scr.type];
   main.innerHTML = fn(scr);
   wire(scr, main);
 }
@@ -306,6 +310,75 @@ function vBills(scr) {
   </section>`;
 }
 
+// ---------- Exhibits ----------
+const exMeta = () => {
+  if (!s.sections.EXHIBITS) setSection("EXHIBITS", { meta: {}, status: "draft" });
+  if (!s.sections.EXHIBITS.meta) s.sections.EXHIBITS.meta = {};
+  return s.sections.EXHIBITS.meta;
+};
+const exItems = () => agendaItems(s.sections.AGENDA?.content);
+function syncExhibitsText() {
+  s.sections.EXHIBITS.content = atts && atts.length ? exhibitsMarkdown(orderedExhibits(atts, exMeta(), exItems())) : "";
+}
+async function loadAtts() {
+  try {
+    atts = await listAttachments(code);
+    attErr = "";
+    exMeta();
+    syncExhibitsText();
+  } catch (err) {
+    attErr = err.message;
+    atts = atts || [];
+  }
+  render();
+}
+async function addFiles(files) {
+  for (const f of files) {
+    attBusy = `Uploading ${f.name}…`;
+    render();
+    try {
+      await uploadAttachment(code, f);
+    } catch (err) {
+      attErr = `${f.name}: ${err.message}`;
+    }
+  }
+  attBusy = "";
+  setSection("EXHIBITS", { status: "draft" });
+  save();
+  await loadAtts();
+}
+
+function vExhibits(scr) {
+  if (atts === null) return `<section class="card">${eyebrow(scr)}<h1>Exhibits</h1><p class="busy"><span class="dots"></span>Loading attachments…</p></section>`;
+  const meta = exMeta();
+  const items = exItems();
+  const ordered = orderedExhibits(atts, meta, items);
+  const approved = s.sections.EXHIBITS.status === "approved";
+  const opts = (sel) => `<option value="">Other / not on agenda</option>${items.map((i) => `<option value="${esc(i.key)}" ${i.key === sel ? "selected" : ""}>${esc(i.label)}</option>`).join("")}`;
+  return `<section class="card">
+    ${eyebrow(scr)}
+    <div class="title-row"><h1>Exhibits</h1>${approved ? `<span class="badge">Approved</span>` : ""}</div>
+    <p class="lead">Attach the supporting documents for this meeting. They're printed behind the agenda, lettered in agenda order, in the Council packet. Files named "New Business…" in the Drive folder are added for you.</p>
+    ${attErr ? `<div class="error"><p>${esc(attErr)}</p></div>` : ""}
+    <label class="dropzone" id="dropzone">
+      <input type="file" id="att-input" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,application/pdf,image/jpeg,image/png,image/webp,image/gif">
+      <strong>${attBusy ? esc(attBusy) : "Drop files here or tap to choose"}</strong>
+      <small>PDF, JPG or PNG, up to 25 MB each. iPhone photos: save as JPEG first.</small>
+    </label>
+    ${ordered.length ? `<div class="ex-list">${ordered.map((e) => `<div class="ex-row">
+      <div class="ex-letter">${esc(e.letter)}</div>
+      <div class="ex-fields">
+        <label class="field"><span>Title</span><input data-ex="${esc(e.id)}" data-f="title" value="${esc(e.title)}"></label>
+        <label class="field"><span>Agenda item</span><select data-ex="${esc(e.id)}" data-f="item">${opts(e.item)}</select></label>
+        <label class="inline"><input type="checkbox" data-ex="${esc(e.id)}" data-f="offsite" ${e.offsite ? "checked" : ""}> Keep off website (personnel or FYI-only)</label>
+        <p class="ex-file">${esc(e.att.filename)}${e.att.source === "drive" ? " · from the Drive folder" : ""} · ${e.att.url ? `<a href="${esc(e.att.url)}" target="_blank" rel="noopener">View</a> · ` : ""}<button class="linkbtn" data-ex-del="${esc(e.id)}">Remove</button></p>
+      </div></div>`).join("")}</div>` : `<p class="hint">No exhibits attached yet.</p>`}
+    ${items.length ? "" : `<p class="hint">Tip: draft the Agenda first so you can tie each exhibit to its agenda item.</p>`}
+    <div class="review"><p class="check">${esc(scr.check)}</p>
+      <div class="actions">${backBtn()}<div class="right"><button class="btn ghost" data-act="ex-refresh">Refresh</button><button class="btn primary" data-act="approve">${approved ? "Continue →" : "Looks right — continue →"}</button></div></div></div>
+  </section>`;
+}
+
 function vDone() {
   const totalN = SECTION_SCREENS.length;
   const approvedCount = SECTION_SCREENS.filter((x) => s.sections[x.task]?.status === "approved").length;
@@ -313,9 +386,11 @@ function vDone() {
   return `<section class="card done">
     <p class="eyebrow">All done</p>
     <h1>Draft complete</h1>
-    <p class="lead">${draftedCount} of ${totalN} sections have content; ${approvedCount} are approved. <strong>Download (Word)</strong> gives you the packet in the Town's format (Times New Roman, agenda, bills, minutes with the balances block and signature lines). Add the physical exhibits and QuickBooks reports behind it as usual.</p>
+    <p class="lead">${draftedCount} of ${totalN} sections have content; ${approvedCount} are approved. <strong>Council packet</strong> is the full Word file to email to Council, with the exhibit pages included. <strong>Website version</strong> is the same packet without the Financial Report and without exhibits marked "keep off website", ready to hand over for posting. The clerk still adds the QuickBooks reports.</p>
+    <p id="dl-status" class="note"></p>
     <div class="actions left">
-      <button class="btn primary" data-act="word">Download (Word)</button>
+      <button class="btn primary" data-act="word">Council packet (with exhibits)</button>
+      <button class="btn secondary" data-act="word-public">Website version</button>
       <button class="btn secondary" data-act="print">Print / Save as PDF</button>
       ${backBtn()}
     </div>
@@ -349,6 +424,40 @@ function wire(scr, root) {
   root.querySelectorAll("[data-tbp-del]").forEach((b) => b.addEventListener("click", () => { s.sections.BILLS.data.toBePaid.splice(Number(b.dataset.tbpDel), 1); setSection("BILLS", { status: "draft" }); save(); render(); }));
   root.querySelectorAll("[data-paid]").forEach((cb) => cb.addEventListener("change", () => { const r = s.sections.BILLS.data.paid.find((x) => x.id === cb.dataset.paid); r.include = cb.checked; setSection("BILLS", { status: "draft" }); save(); render(); }));
   root.querySelectorAll("[data-carry]").forEach((cb) => cb.addEventListener("change", () => { s.sections.AGENDA.carry[Number(cb.dataset.carry)].keep = cb.checked; save(); }));
+
+  // Exhibits: field edits, removal, uploads.
+  root.querySelectorAll("[data-ex]").forEach((el) => {
+    const upd = () => {
+      const m = (exMeta()[el.dataset.ex] ||= {});
+      m[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value;
+      setSection("EXHIBITS", { status: "draft" });
+      syncExhibitsText();
+      save();
+    };
+    el.addEventListener("input", upd);
+    el.addEventListener("change", () => { upd(); if (el.dataset.f !== "title") render(); });
+  });
+  root.querySelectorAll("[data-ex-del]").forEach((b) =>
+    b.addEventListener("click", async (e) => {
+      e.preventDefault();
+      attBusy = "Removing…";
+      render();
+      try { await deleteAttachment(code, b.dataset.exDel); delete exMeta()[b.dataset.exDel]; } catch (err) { attErr = err.message; }
+      attBusy = "";
+      setSection("EXHIBITS", { status: "draft" });
+      save();
+      await loadAtts();
+    })
+  );
+  const input = root.querySelector("#att-input");
+  if (input) input.addEventListener("change", () => input.files.length && addFiles([...input.files]));
+  const dz = root.querySelector("#dropzone");
+  if (dz) {
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("over"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+    dz.addEventListener("drop", (e) => { e.preventDefault(); dz.classList.remove("over"); if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]); });
+  }
+  if (scr.type === "exhibits" && atts === null) return loadAtts();
 
   // Kick off work automatically when arriving at a section with nothing yet.
   if (busy || uiError) return;
@@ -422,7 +531,18 @@ function act(name, scr) {
       return render();
     }
     case "word":
-      return downloadWord(s).catch((err) => alertBox(err));
+    case "word-public": {
+      const st = $("#dl-status");
+      const progress = (t) => { if (st) st.textContent = t; };
+      progress("Building the Word file…");
+      return downloadWord(s, { publicVersion: name === "word-public", progress })
+        .then(() => progress("Done — check your Downloads folder."))
+        .catch((err) => { progress(""); alertBox(err); });
+    }
+    case "ex-refresh":
+      atts = null;
+      render();
+      return loadAtts();
     case "print":
       return window.print();
   }

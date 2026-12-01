@@ -166,3 +166,20 @@ table.balances tr.total td { font-weight: 700; padding-top: 8px; }
   .bill-edit tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 8px 0; border-top: 1px solid var(--line); }
   .bill-list { font-size: .85rem; }
 }
+
+/* ---------- Exhibits ---------- */
+.dropzone { display: block; position: relative; border: 2px dashed #c5cdda; border-radius: 12px; padding: 22px; text-align: center; margin: 16px 0; cursor: pointer; background: var(--paper); }
+.dropzone.over { border-color: var(--navy); background: #eef2fb; }
+.dropzone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.dropzone strong { display: block; color: var(--navy); }
+.dropzone small { color: var(--muted); }
+.ex-list { display: grid; gap: 12px; margin: 12px 0; }
+.ex-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.ex-letter { width: 40px; height: 40px; border-radius: 50%; background: var(--navy); color: #fff; display: grid; place-items: center; font-weight: 700; }
+.ex-fields { display: grid; gap: 8px; }
+.ex-fields .field { display: grid; gap: 3px; }
+.ex-fields .field span { font-size: .8rem; font-weight: 600; color: var(--muted); }
+.ex-fields input:not([type=checkbox]), .ex-fields select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.ex-fields .inline { display: flex; gap: 8px; align-items: center; font-size: .92rem; }
+.ex-file { margin: 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.linkbtn { all: unset; cursor: pointer; color: var(--bad); text-decoration: underline; }

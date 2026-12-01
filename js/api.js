@@ -26,3 +26,23 @@ export const saveSession = (code, patch) =>
 // items she checked off for the Agenda).
 export const draftSection = ({ code, section, feedback, previous, context }) =>
   call(`/draft-packet-section`, { method: "POST", body: JSON.stringify({ code, section, feedback, previous, context }) });
+
+// ---------- Exhibit attachments (packet-attachments edge function) ----------
+const attUrl = (code, extra = "") => `${API_BASE}/packet-attachments?code=${encodeURIComponent(code)}${extra}`;
+const authHeaders = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` };
+
+async function attCall(url, opts = {}) {
+  const res = await fetch(url, { ...opts, headers: { ...authHeaders, ...(opts.headers || {}) } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export const listAttachments = (code) => attCall(attUrl(code)).then((d) => d.attachments || []);
+export const uploadAttachment = (code, file) =>
+  attCall(attUrl(code, `&filename=${encodeURIComponent(file.name)}&source=upload`), {
+    method: "POST",
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+    body: file,
+  }).then((d) => d.attachment);
+export const deleteAttachment = (code, id) => attCall(attUrl(code, `&id=${encodeURIComponent(id)}`), { method: "DELETE" });

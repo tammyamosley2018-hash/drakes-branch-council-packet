@@ -9,6 +9,8 @@
 //   bills  — built by code straight from the QuickBooks "Bills Paid" exports
 //            (no AI), plus Bills To Be Paid rows the Clerk types in
 //   fixed  — standard text that's the same most months (no AI); editable
+//   exhibits — attached files (uploaded, or copied from "New Business…" files
+//            in the Drive folder by the intake), each tied to an agenda item
 
 export const SECTIONS = [
   "Source Material",
@@ -49,7 +51,7 @@ const DEFS = [
   { key: "POLICE_REPORT", type: "gen", title: "Police Report", check: "Does this match the police report for this period?" },
   { key: "FIRE_REPORT", type: "gen", title: "Fire Department Report", check: "The Fire Department provides this each month. If it hasn't arrived, leave the standard line." },
   { key: "COMMITTEE_REPORTS", type: "fixed", title: "Committee Reports", check: "Committees give their reports at the meeting, so this is standard text. Edit only if something changed." },
-  { key: "EXHIBITS", type: "gen", title: "Exhibits", check: "Only this meeting's exhibits, in agenda order. You'll add the physical pages yourself." },
+  { key: "EXHIBITS", type: "exhibits", title: "Exhibits", check: "Each exhibit should be tied to its agenda item. Mark personnel or FYI-only items \"Keep off website\"." },
   { key: "FINANCIAL_REPORT", type: "fixed", title: "Financial Report", check: "Standard line — the QuickBooks reports are attached by the Clerk." },
 ];
 
