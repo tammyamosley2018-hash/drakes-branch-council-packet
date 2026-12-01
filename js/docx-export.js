@@ -80,9 +80,9 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
       let m;
       if ((m = l.match(/^([IVXLC]+)\.\s+(.*)$/)) && m[1] === roman(nextRoman)) {
         nextRoman++;
-        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.25 * IN, hanging: 0.75 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.25 * IN }], spacing: { before: 200 } }));
+        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.25 * IN, hanging: 0.75 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.25 * IN }], spacing: { before: 100 } }));
       } else if ((m = l.match(/^([A-Z])\.\s+(.*)$/))) {
-        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.75 * IN, hanging: 0.5 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.75 * IN }], spacing: { before: 80 } }));
+        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.75 * IN, hanging: 0.5 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.75 * IN }], spacing: { before: 20 } }));
       } else {
         out.push(P(inline(lines[i]), { indent: { left: 1.25 * IN }, spacing: { before: 80 } }));
       }
@@ -142,6 +142,9 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
       P([run(date, { bold: true })], { alignment: AlignmentType.CENTER, spacing: { before: 200, after: 240 } }),
     ];
     const para = (children) => P(children, { alignment: AlignmentType.JUSTIFIED, indent: { firstLine: 0.5 * IN }, spacing: { after: 240 } });
+    const heading = (h) => P([run(plain(h).toUpperCase().replace(/:?$/, ":"), { bold: true })], { indent: { left: 0.5 * IN }, spacing: { before: 120, after: 240 }, keepNext: true });
+    // Section headings that sometimes arrive on the same line as their text.
+    const HEAD_INLINE = /^(SPEAKERS ON AGENDA|SPEAKERS|COMMITTEE REPORTS|SERGEANT'S REPORT|FIRE DEPARTMENT REPORT|OLD BUSINESS|UNFINISHED BUSINESS|NEW BUSINESS|CLOSED SESSION|RETURN TO OPEN SESSION|ACTIONS ADOPTED FOLLOWING CLOSED SESSION|ADJOURNMENT)\s*:\s*([\s\S]+)$/;
     for (const t of marked.lexer(text)) {
       if (t.type === "code") {
         const ls = t.text.split("\n");
@@ -150,6 +153,10 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
         out.push(...balancesBlock(ls));
       } else if (t.type === "heading") {
         out.push(P([run(plain(t.text).toUpperCase().replace(/:?$/, ":"), { bold: true })], { indent: { left: 0.5 * IN }, spacing: { before: 120, after: 240 }, keepNext: true }));
+      } else if (t.type === "paragraph" && HEAD_INLINE.test(t.text)) {
+        const [, head, rest] = t.text.match(HEAD_INLINE);
+        out.push(heading(head));
+        out.push(para(inline(rest.replace(/\n/g, " "))));
       } else if (t.type === "paragraph") {
         const lines = t.text.split("\n");
         // A lone ALL-CAPS line is a section heading in the Town's minutes style.
@@ -163,10 +170,12 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
       } else if (t.text) out.push(para(inline(t.text)));
     }
     // Signature lines, right half of the page, as in the sample.
+    // keepNext on every line so both signatures stay on one page together.
     SIGNERS.forEach(([name, title], i) => {
+      const last = i === SIGNERS.length - 1;
       out.push(P([run("_______________________________")], { indent: { left: 3.5 * IN }, spacing: { before: i === 0 ? 720 : 600 }, keepNext: true, keepLines: true }));
       out.push(P([run(name)], { indent: { left: 3.5 * IN }, keepNext: true }));
-      out.push(P([run(title)], { indent: { left: 3.5 * IN } }));
+      out.push(P([run(title)], { indent: { left: 3.5 * IN }, keepNext: !last }));
     });
     return { children: out, date };
   }

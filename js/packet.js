@@ -145,6 +145,12 @@ async function pagesForAttachment(att) {
   return [await canvasToJpeg(canvas)];
 }
 
+// "December 7, 2026" — from the session, or from the agenda's date line.
+function meetingLabel(session) {
+  const m = (session.sections.AGENDA?.content || "").match(/(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4}/);
+  return session.meeting_date || (m ? m[0] : new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" }));
+}
+
 export async function downloadWord(session, { publicVersion = false, progress = () => {} } = {}) {
   configure();
   const code = session.id;
@@ -167,6 +173,5 @@ export async function downloadWord(session, { publicVersion = false, progress = 
   progress("Putting the Word file together…");
   const doc = buildPacketDocx(docx, marked, { ...session, sections }, order, { exhibits });
   const blob = await docx.Packer.toBlob(doc);
-  const stamp = session.meeting_date || new Date().toISOString().slice(0, 10);
-  download(`Council Packet - ${stamp}${publicVersion ? " - Website" : ""}.docx`, blob);
+  download(`Council Packet - ${meetingLabel(session)}${publicVersion ? " - Website" : ""}.docx`, blob);
 }
