@@ -12,6 +12,15 @@
 import { FUNDS, fmt, total } from "./bills.js";
 
 const FONT = "Times New Roman";
+
+// A complete, standard style sheet (Normal, Default Paragraph Font, Normal
+// Table, No List, header/footer). The docx library's own style sheet points
+// at a "Normal" style it never defines; Word and Google Docs tolerate that,
+// but Apple Pages then drops ALL formatting (font, centering, indents,
+// spacing, page breaks). Supplying this fixes Pages. Times New Roman 12 pt,
+// no default spacing (each paragraph sets its own).
+const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style><w:style w:type="numbering" w:default="1" w:styleId="NoList"><w:name w:val="No List"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Footer"><w:name w:val="footer"/><w:basedOn w:val="Normal"/></w:style></w:styles>`;
 const SZ = 24; // half-points → 12 pt
 const IN = 1440; // twips per inch
 
@@ -80,9 +89,9 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
       let m;
       if ((m = l.match(/^([IVXLC]+)\.\s+(.*)$/)) && m[1] === roman(nextRoman)) {
         nextRoman++;
-        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.25 * IN, hanging: 0.75 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.25 * IN }], spacing: { before: 100 } }));
+        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.25 * IN, hanging: 0.75 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.25 * IN }], spacing: { before: 60 } }));
       } else if ((m = l.match(/^([A-Z])\.\s+(.*)$/))) {
-        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.75 * IN, hanging: 0.5 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.75 * IN }], spacing: { before: 20 } }));
+        out.push(P([run(`${m[1]}.`), run(`\t${m[2]}`)], { indent: { left: 1.75 * IN, hanging: 0.5 * IN }, tabStops: [{ type: TabStopType.LEFT, position: 1.75 * IN }], spacing: { before: 0 } }));
       } else {
         out.push(P(inline(lines[i]), { indent: { left: 1.25 * IN }, spacing: { before: 80 } }));
       }
@@ -96,8 +105,8 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
     const borders = { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none };
     const W = [2.6, 2.9, 1.0].map((x) => Math.round(x * IN));
     const cell = (text, w, o = {}, cb = {}) =>
-      new TableCell({ width: { size: w, type: WidthType.DXA }, borders: { top: none, bottom: none, left: none, right: none, ...cb }, children: [P([run(text, o.run)], { alignment: o.align })] });
-    const trs = rows.map((r) => new TableRow({ children: [cell(r.name, W[0]), cell(r.memo || "", W[1]), cell(`$${fmt(r.amount)}`, W[2], { align: AlignmentType.RIGHT })] }));
+      new TableCell({ width: { size: w, type: WidthType.DXA }, margins: { top: 0, bottom: 0, left: 60, right: 60 }, verticalAlign: D.VerticalAlign ? D.VerticalAlign.TOP : undefined, borders: { top: none, bottom: none, left: none, right: none, ...cb }, children: [P([run(text, { size: 22, ...(o.run || {}) })], { alignment: o.align, spacing: { before: 0, after: 0, line: 240 } })] });
+    const trs = rows.map((r) => new TableRow({ cantSplit: true, children: [cell(r.name, W[0]), cell(r.memo || "", W[1]), cell(`$${fmt(r.amount)}`, W[2], { align: AlignmentType.RIGHT })] }));
     trs.push(new TableRow({ children: [cell("TOTAL", W[0], { run: { bold: true } }), cell("", W[1]), cell(`$${fmt(total(rows))}`, W[2], { align: AlignmentType.RIGHT, run: { bold: true } }, { top: { style: BorderStyle.SINGLE, size: 6, color: "000000" } })] }));
     return new Table({ width: { size: W.reduce((a, b) => a + b), type: WidthType.DXA }, columnWidths: W, borders, rows: trs });
   }
@@ -210,10 +219,11 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
   }
 
   // ---------- Assemble ----------
-  const props = { page: { margin: { top: IN, bottom: IN, left: IN, right: IN } } };
+  // US Letter (the library defaults to A4), 1" margins.
+  const props = { page: { size: { width: 8.5 * IN, height: 11 * IN }, margin: { top: IN, bottom: IN, left: IN, right: IN } } };
   const sections = [];
   const agendaKids = [...(body("AGENDA") ? agenda() : [P([run("(Agenda not drafted)")])]), ...bills()];
-  sections.push({ properties: props, children: agendaKids });
+  sections.push({ properties: props, headers: { default: new Header({ children: [P([run("\u00A0")])] }) }, children: agendaKids });
 
   if (body("MINUTES")) {
     const m = minutes();
@@ -255,11 +265,14 @@ export function buildPacketDocx(D, marked, session, order, { exhibits = [] } = {
     if (key === "EXHIBITS") rest.push(...exhibitPages());
   }
   // Blank headers so the minutes' "Date / Page" header doesn't carry over.
-  const noHeader = { default: new Header({ children: [P([run("")])] }), first: new Header({ children: [P([run("")])] }) };
+  // A real (non-breaking space) character: Pages treats an empty header as
+  // "same as previous" and would carry the minutes' date/page header forward.
+  const blankHeader = () => new Header({ children: [P([run("\u00A0")])] });
+  const noHeader = { default: blankHeader(), first: blankHeader() };
   if (rest.length) sections.push({ properties: props, headers: noHeader, children: rest });
 
   return new D.Document({
-    styles: { default: { document: { run: { font: FONT, size: SZ } } }, paragraphStyles: [] },
+    externalStyles: STYLES_XML,
     sections,
   });
 }
