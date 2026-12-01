@@ -17,11 +17,21 @@ export function agendaItems(agendaText) {
     [/^XIII\.\s/i, "New Business"],
   ];
   const items = [];
+  // Standing items an exhibit can also support (e.g. QuickBooks statements
+  // behind Account Balances).
+  const standing = [
+    [/^VI\.\s/i, "Account Balances"],
+    [/^VII\.\s/i, "Bills to be Paid"],
+    [/^X\.\s/i, "Sergeant's Report"],
+    [/^XI\.\s/i, "Fire Department Report"],
+  ];
   let current = null;
   let rank = 0;
   for (const raw of String(agendaText || "").split("\n")) {
     const l = raw.replace(/\*\*/g, "").replace(/^\s*[-*]\s+/, "").trim();
     if (/^[IVX]+\.\s/.test(l)) {
+      const st = standing.find(([re]) => re.test(l));
+      if (st) items.push({ key: st[1], label: st[1], rank: rank++ });
       const g = groups.find(([re]) => re.test(l));
       current = g ? g[1] : null;
       continue;

@@ -66,6 +66,48 @@ export function paidFromSource(docs) {
   return out.sort((a, b) => a.fund.localeCompare(b.fund) || key(a).localeCompare(key(b)));
 }
 
+// The Clerk's own "Bills Paid and Unpaid" Google Doc (preferred source — the
+// Clerk creates the list). Format, one bill per bullet, under headings
+// "Bills Paid: General Fund", "Bills Paid: Water/Sewer Fund", "Bills Unpaid":
+//   * Vendor — $1,234.56. Check / Ref #: 2830; description; Expense account: X; Fund: Water/Sewer
+export function billsFromClerkDoc(docs) {
+  const doc = (docs || []).find((d) => /bills/i.test(d.filename) && /bills\s+(paid|unpaid)/i.test(d.text || "") && /^\s*[*•-]\s+.+\$[\d,]+\.\d\d/m.test(d.text || ""));
+  if (!doc) return null;
+  const paid = [], toBePaid = [];
+  let section = null, fund = null, n = 0;
+  for (const raw of doc.text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const head = line.match(/^bills\s+(paid|unpaid|to be paid)\b[:\s-]*(.*)$/i);
+    if (head) {
+      section = /paid/i.test(head[1]) && !/un|to be/i.test(head[1]) ? "paid" : "tbp";
+      fund = /water|sewer/i.test(head[2]) ? "WS" : /general/i.test(head[2]) ? "GF" : null;
+      continue;
+    }
+    const m = line.match(/^[*•-]\s+(.+?)\s+[—–-]\s+\$([\d,]+\.\d\d)\.?\s*(.*)$/);
+    if (!m || !section) continue;
+    const bits = m[3].split(";").map((x) => x.trim()).filter(Boolean);
+    let num = "", rowFund = fund;
+    const memo = [];
+    for (const b of bits) {
+      const ref = b.match(/^check\s*\/\s*ref\s*#:\s*(.*)$/i);
+      const f = b.match(/^fund:\s*(.*)$/i);
+      if (ref) num = ref[1];
+      else if (f) rowFund = /water|sewer/i.test(f[1]) ? "WS" : "GF";
+      else if (!/^expense account:/i.test(b)) memo.push(b.replace(/\.$/, ""));
+    }
+    const row = { id: `doc-${n++}`, fund: rowFund || "GF", date: "", num, name: m[1].trim(), memo: memo.join("; "), amount: money(m[2]), include: true };
+    (section === "paid" ? paid : toBePaid).push(row);
+  }
+  return { paid, toBePaid, source: doc.filename };
+}
+
+// Bills data for a new session: the Clerk's doc if there is one, otherwise
+// the QuickBooks "Bills Paid" exports.
+export function billsFromSource(docs) {
+  return billsFromClerkDoc(docs) || { paid: paidFromSource(docs), toBePaid: [], source: "QuickBooks exports" };
+}
+
 export const fmt = (n) => (Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const total = (rows) => Math.round(rows.reduce((t, r) => t + (Number(r.amount) || 0), 0) * 100) / 100;
 

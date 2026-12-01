@@ -2,7 +2,7 @@ import { SCREENS, SECTIONS, SECTION_SCREENS, FIXED_DEFAULTS } from "./flow.js";
 import { loadSession, saveSession, draftSection, listAttachments, uploadAttachment, deleteAttachment } from "./api.js";
 import { agendaItems, orderedExhibits, exhibitsMarkdown } from "./exhibits.js";
 import { md, compilePacket, downloadWord } from "./packet.js";
-import { paidFromSource, FUNDS, fmt, total } from "./bills.js";
+import { billsFromSource, FUNDS, fmt, total } from "./bills.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -277,7 +277,7 @@ function vAgenda(scr) {
 
 function billsData() {
   const e = s.sections.BILLS;
-  if (!e?.data) setSection("BILLS", { data: { paid: paidFromSource(s.source_documents), toBePaid: [] }, status: "draft" });
+  if (!e?.data) setSection("BILLS", { data: billsFromSource(s.source_documents), status: "draft" });
   return s.sections.BILLS.data;
 }
 
@@ -289,7 +289,7 @@ function vBills(scr) {
   return `<section class="card">
     ${eyebrow(scr)}
     <div class="title-row"><h1>Bills</h1>${approved ? `<span class="badge">Approved</span>` : ""}</div>
-    <p class="lead">Bills Already Paid comes straight from the QuickBooks "Bills Paid" exports — no AI, so nothing is dropped or invented. Type any unpaid bills under Bills To Be Paid.</p>
+    <p class="lead">Read straight from <strong>${esc(data.source || "the QuickBooks exports")}</strong> — no AI, so nothing is dropped or invented. Check the totals, and add or fix anything below.</p>
     <h2>Bills To Be Paid</h2>
     <table class="bill-edit">
       <thead><tr><th>Fund</th><th>Vendor</th><th>Description</th><th class="amt">Amount</th><th></th></tr></thead>
@@ -303,10 +303,10 @@ function vBills(scr) {
     <p><button class="btn ghost" data-act="tbp-add">+ Add an unpaid bill</button></p>
     ${["GF", "WS"].map((f) => { const t = tbp.filter((r) => r.fund === f && r.name); return `<p class="sum">${FUNDS[f]} to be paid: <strong>$${fmt(total(t))}</strong></p>`; }).join("")}
     <h2>Bills Already Paid</h2>
-    <p class="hint">Unchecked rows are left off the packet (the Mayor's and Zoning Administrator's checks are unchecked by request).</p>
-    ${["GF", "WS"].map((f) => { const rows = paidRows(f); return `<h3>${FUNDS[f]}</h3>${rows.length ? `<table class="bill-list"><tbody>${rows.map((r) => `<tr class="${r.include ? "" : "off"}"><td><input type="checkbox" data-paid="${esc(r.id)}" ${r.include ? "checked" : ""}></td><td>${esc(r.date)}</td><td>${esc(r.name)}</td><td>${esc(r.memo)}</td><td class="amt">$${fmt(r.amount)}</td></tr>`).join("")}</tbody></table><p class="sum">Total ${FUNDS[f]} paid: <strong>$${fmt(total(rows.filter((r) => r.include)))}</strong></p>` : `<p class="hint">No "${FUNDS[f]} Bills Paid" export was found in the folder.</p>`}`; }).join("")}
+    <p class="hint">Unchecked rows are left off the packet. (From the QuickBooks exports, the Mayor's and Zoning Administrator's checks start unchecked by request.)</p>
+    ${["GF", "WS"].map((f) => { const rows = paidRows(f); return `<h3>${FUNDS[f]}</h3>${rows.length ? `<table class="bill-list"><tbody>${rows.map((r) => `<tr class="${r.include ? "" : "off"}"><td><input type="checkbox" data-paid="${esc(r.id)}" ${r.include ? "checked" : ""}></td><td>${esc(r.date)}</td><td>${esc(r.name)}</td><td>${esc(r.memo)}</td><td class="amt">$${fmt(r.amount)}</td></tr>`).join("")}</tbody></table><p class="sum">Total ${FUNDS[f]} paid: <strong>$${fmt(total(rows.filter((r) => r.include)))}</strong></p>` : `<p class="hint">No ${FUNDS[f]} bills paid were found.</p>`}`; }).join("")}
     <div class="review"><p class="check">${esc(scr.check)}</p>
-      <div class="actions">${backBtn()}<div class="right"><button class="btn ghost" data-act="bills-reload">Reload from QuickBooks exports</button><button class="btn primary" data-act="approve">${approved ? "Continue →" : "Looks right — continue →"}</button></div></div></div>
+      <div class="actions">${backBtn()}<div class="right"><button class="btn ghost" data-act="bills-reload">Reload from the folder</button><button class="btn primary" data-act="approve">${approved ? "Continue →" : "Looks right — continue →"}</button></div></div></div>
   </section>`;
 }
 
@@ -320,11 +320,18 @@ const exItems = () => agendaItems(s.sections.AGENDA?.content);
 function syncExhibitsText() {
   s.sections.EXHIBITS.content = atts && atts.length ? exhibitsMarkdown(orderedExhibits(atts, exMeta(), exItems())) : "";
 }
+// QuickBooks statements (Balance Sheet, P&L, Cash Flow) stay off the website
+// per the packet SOP, so they start out checked "keep off website".
+const looksFinancial = (filename) => {
+  const d = (s.source_documents || []).find((x) => x.filename === filename || `${x.filename}.pdf` === filename);
+  return !!d && /balance sheet|profit\s*&\s*loss|statement of cash flows/i.test(d.text || "");
+};
 async function loadAtts() {
   try {
     atts = await listAttachments(code);
     attErr = "";
-    exMeta();
+    const meta = exMeta();
+    for (const a of atts) if (!meta[a.id]) meta[a.id] = { offsite: looksFinancial(a.filename) };
     syncExhibitsText();
   } catch (err) {
     attErr = err.message;
@@ -502,8 +509,7 @@ function act(name, scr) {
       s.sections.BILLS.data.toBePaid.push({ fund: "GF", name: "", memo: "", amount: "" });
       return render();
     case "bills-reload": {
-      const keep = s.sections.BILLS.data.toBePaid;
-      setSection("BILLS", { data: { paid: paidFromSource(s.source_documents), toBePaid: keep }, status: "draft" });
+      setSection("BILLS", { data: billsFromSource(s.source_documents), status: "draft" });
       save(true);
       return render();
     }
